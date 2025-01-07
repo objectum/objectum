@@ -8,7 +8,7 @@ let { getFieldMap, getAttrMap, getMetaTable } = require ("./map");
 class Base {
 	constructor ({store, rsc, rec, row, data}) {
 		let me = this;
-		
+
 		me.store = store;
 		me.rsc = rsc;
 		me.data = data || {};
@@ -24,20 +24,20 @@ class Base {
 		}
 		if (rec) {
 			let map = getAttrMap (rsc);
-			
+
 			_.each (map, function (f, a) {
 				me.set (a, rec [a]);
 			});
 		}
 	}
-	
+
 	get (a) {
 		return this.data [a];
 	}
-	
+
 	set (a, v) {
 		let me = this;
-		
+
 		if (a == "id" && me.data.id) {
 			return;
 		}
@@ -69,11 +69,11 @@ class Base {
 		}
 		me.data [a] = v;
 	}
-	
+
 	remove () {
 		this.removed = true;
 	}
-	
+
 	toJSON () {
 /*
 		let me = this;
@@ -93,7 +93,7 @@ class Base {
 */
 		return this.data;
 	}
-	
+
 	static buildData ({rsc, fields, values}) {
 		let data = {};
 		let map = getFieldMap (rsc);
@@ -109,12 +109,12 @@ class Base {
 class Object extends Base {
 	constructor (opts) {
 		super (_.extend (opts, {rsc: "object"}));
-		
+
 		let me = this;
-		
+
 		if (me.get ("_class")) {
 			let attrs = me.store.getClass (me.get ("_class")).attrs;
-			
+
 			_.each (opts.rec, function (v, a) {
 				if (attrs [a]) {
 					me.set (a, v);
@@ -122,21 +122,24 @@ class Object extends Base {
 			});
 		}
 	}
-	
+
 	static buildData (opts) {
 		return super.buildData (_.extend (opts, {rsc: "object"}));
 	}
-	
+
 	async sync ({session}) {
 		let me = this;
 		let revisionId = me.store.revision [session.id];
-		
+
 		if (!revisionId) {
 			throw new Error (`no transaction, session ${session.id}`);
 		}
+		// protect revision from deleting in store.gc()
+		me.store.revisions [revisionId].time = new Date ().getTime ()
+
 		let client = me.store.getClient ({session});
 		let classObj = me.store.map ["class"][me.get ("_class")];
-		
+
 		if (!classObj) {
 			throw new Error (`unknown model: ${me.get ("_class")}`);
 		}
@@ -145,7 +148,7 @@ class Object extends Base {
 		}
 		if (me.removed) {
 			await me.store.query ({session, sql: `delete from ${classObj.getTable ()} where fobject_id = ${me.get ("id")}`});
-			
+
 			if (me.store.getClass ("objectum.user").get ("id") == me.get ("_class")) {
 				delete me.store.auth.user [me.get ("login")];
 				delete me.store.auth.user [me.get ("id")];
@@ -163,7 +166,7 @@ class Object extends Base {
 		}
 		let newObject = false;
 		let id = me.get ("id");
-		
+
 		if (!id) {
 			newObject = true;
 		}
@@ -192,12 +195,12 @@ class Object extends Base {
 		for (let i = 0; i < attrs.length; i ++) {
 			let attr = attrs [i];
 			let ca = classObj.attrs [attr];
-			
+
 			if (!ca) {
 				continue;
 			}
 			let value = me.get (attr);
-			
+
 			if (value === true || value === false) {
 				value = Number (value);
 			}
@@ -211,7 +214,7 @@ class Object extends Base {
 			data [ca.get ("class")][ca.getField ()] = value;
 		}
 		let parent = classObj.get ("id");
-		
+
 		while (parent) {
 			data [parent] = data [parent] || {};
 			parent = me.store.getClass (parent).get ("parent");
@@ -221,13 +224,13 @@ class Object extends Base {
 			let cls = me.store.getClass (classId);
 			let sql;
 			let params = [], n = 1;
-			
+
 			if (newObject) {
 				let fields = ["fobject_id", "fclass_id"], values = [`$${n ++}`, `$${n ++}`];
-				
+
 				params.push (id);
 				params.push (me.get ("_class"));
-				
+
 				_.each (o, (v, a) => {
 					fields.push (a);
 					values.push (`$${n ++}`);
@@ -239,7 +242,7 @@ class Object extends Base {
 				`;
 			} else {
 				let values = [];
-				
+
 				_.each (o, (v, a) => {
 					values.push (`${a} = $${n ++}`);
 					params.push (v);
@@ -256,10 +259,10 @@ class Object extends Base {
 		}
 		if (me.store.auth.userClassId == classObj.get ("id")) {
 			let menu = null, roleCode = null;
-			
+
 			if (me.get ("role")) {
 				let o = await me.store.getObject ({session, id: me.get ("role")});
-				
+
 				menu = o.get ("menu");
 				roleCode = o.get ("code");
 			}
@@ -271,6 +274,9 @@ class Object extends Base {
 			me.store.revisions [revisionId]["auth"][newObject ? "created" : "changed"].push ({
 				role: me.get ("id"), roleCode: me.get ("code"), menu: me.get ("menu")
 			});
+		}
+		if (!me.store.revisions [revisionId]) {
+			console.log('revisionId', revisionId, me.store.revisions)
 		}
 		if (me.store.revisions [revisionId]["object"]) {
 			let o = {id: me.get ("id"), model: me.get ("_class")};
@@ -286,11 +292,11 @@ class Object extends Base {
 			}
 		}
 		let updatedObject = await me.store.getObject ({session, id: me.get ("id")});
-		
+
 		me.data = updatedObject.data;
 		me.originalData = updatedObject.originalData;
 	}
-	
+
 	async commit () {
 		await this.sync.call (this, arguments);
 	}
@@ -299,14 +305,14 @@ class Object extends Base {
 class Meta extends Base {
 	constructor (opts) {
 		super (opts);
-		
+
 		let me = this;
-		
+
 		if (["class", "classAttr", "view", "viewAttr"].indexOf (me.rsc) > -1 && !me.get ("code")) {
 			throw new Error ("code not exists");
 		}
 	}
-	
+
 	async sync ({session}) {
 		let me = this;
 		let revisionId = me.store.revision [session.id];
@@ -317,7 +323,7 @@ class Meta extends Base {
 		let map = getAttrMap (me.rsc);
 		let attrs = [];
 		let newObject = false;
-		
+
 		if (!me.get ("id")) {
 			newObject = true;
 		}
@@ -349,18 +355,18 @@ class Meta extends Base {
 
 			let fields = _.values (map);
 			let values = [];
-			
+
 			for (let i = 0; i < fields.length; i++) {
 				values.push (`$${i + 1}`);
 			}
 			me.data.start = me.originalData.start = revisionId;
 			me.data.end = me.originalData.end = 0;
-			
+
 			let params = [];
-			
+
 			_.each (map, function (field, attr) {
 				let value = me.get (attr);
-				
+
 				if (value === true || value === false) {
 					value = Number (value);
 				}
@@ -370,9 +376,9 @@ class Meta extends Base {
 				insert into ${getMetaTable (me.rsc)} (${fields.join (",")})
 				values (${values.join (",")})
 			`, params});
-			
+
 			let o = {fields, values: params};
-			
+
 			if (me.store.revisions [revisionId][me.rsc]) {
 				if (newObject) {
 					me.store.revisions [revisionId][me.rsc].created.push (o);
@@ -393,11 +399,11 @@ class Meta extends Base {
 			me.store.initRsc ({rsc: me.rsc, action: "remove", o: me});
 		}
 	}
-	
+
 	commit () {
 		this.sync.call (this, arguments);
 	}
-	
+
 	getOpts () {
 		if (!this.opts) {
 			this.opts = JSON.parse (this.get ("opts") || "{}");
@@ -409,18 +415,18 @@ class Meta extends Base {
 class Class extends Meta {
 	constructor (opts) {
 		super (_.extend (opts, {rsc: "class"}));
-		
+
 		let me = this;
-		
+
 		me.toc = `${me.get ("code").toLowerCase ()}_${me.get ("id")}`;
 		me.childs = [];
 		me.attrs = {};
 	}
-	
+
 	static buildData (opts) {
 		return super.buildData (_.extend (opts, {rsc: "class"}));
 	}
-	
+
 	getPath () {
 		let me = this;
 		let map = me.store.map ["class"];
@@ -441,14 +447,14 @@ class Class extends Meta {
 
 		return codes.join (".");
 	}
-	
+
 	getTable () {
 		return `${this.get ("code").toLowerCase ()}_${this.get ("id")}`;
 	}
-	
+
 	async sync ({session}) {
 		let me = this;
-		
+
 		await super.sync ({session});
 		me.toc = `${me.get ("code").toLowerCase ()}_${me.get ("id")}`;
 	}
@@ -459,27 +465,27 @@ class ClassAttr extends Meta {
 		super (_.extend (opts, {rsc: "classAttr"}));
 
 		let me = this;
-		
+
 		me.toc = `${me.get ("code").toLowerCase ()}_${me.get ("id")}`;
 	}
-	
+
 	static buildData (opts) {
 		return super.buildData (_.extend (opts, {rsc: "classAttr"}));
 	}
-	
+
 	getPath () {
 		let me = this;
-		
+
 		return `${me.store.getClass (me.get ("class")).getPath ()}.${me.get ("code")}`;
 	}
-	
+
 	getField () {
 		return `${this.get ("code").toLowerCase ()}_${this.get ("id")}`;
 	}
-	
+
 	getLogField () {
 		let f = "fnumber";
-		
+
 		switch (this.get ("type")) {
 			case 1:
 			case 5:
@@ -491,10 +497,10 @@ class ClassAttr extends Meta {
 		}
 		return f;
 	}
-	
+
 	async sync ({session}) {
 		let me = this;
-		
+
 		await super.sync ({session});
 		me.toc = `${me.get ("code").toLowerCase ()}_${me.get ("id")}`;
 	}
@@ -503,17 +509,17 @@ class ClassAttr extends Meta {
 class View extends Meta {
 	constructor (opts) {
 		super (_.extend (opts, {rsc: "view"}));
-		
+
 		let me = this;
-		
+
 		me.childs = [];
 		me.attrs = {};
 	}
-	
+
 	static buildData (opts) {
 		return super.buildData (_.extend (opts, {rsc: "view"}));
 	}
-	
+
 	getPath () {
 		let me = this;
 
@@ -531,10 +537,10 @@ class View extends Meta {
 
 		return codes.join (".");
 	}
-	
+
 	async sync ({session}) {
 		let me = this;
-		
+
 		await super.sync ({session});
 	}
 }
@@ -543,20 +549,20 @@ class ViewAttr extends Meta {
 	constructor (opts) {
 		super (_.extend (opts, {rsc: "viewAttr"}));
 	}
-	
+
 	static buildData (opts) {
 		return super.buildData (_.extend (opts, {rsc: "viewAttr"}));
 	}
-	
+
 	getPath () {
 		let me = this;
-		
+
 		return `${me.store.getView (me.get ("view")).getPath ()}.${me.get ("code")}`;
 	}
-	
+
 	async sync ({session}) {
 		let me = this;
-		
+
 		await super.sync ({session});
 	}
 }
@@ -565,7 +571,7 @@ class Action extends Meta {
 	constructor (opts) {
 		super (_.extend (opts, {rsc: "action"}));
 	}
-	
+
 	static buildData (opts) {
 		return super.buildData (_.extend (opts, {rsc: "action"}));
 	}
@@ -574,7 +580,7 @@ class Action extends Meta {
 function factory (opts) {
 	let o;
 	let rsc = opts.rsc;
-	
+
 	switch (rsc) {
 		case "object":
 			o = new Object (opts);

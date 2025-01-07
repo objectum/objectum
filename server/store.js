@@ -11,7 +11,7 @@ const data = require ("./data");
 class Store {
 	constructor ({code, connection, systemDB}) {
 		let me = this;
-		
+
 		_.extend (me, {
 			code,
 			connection,
@@ -24,7 +24,7 @@ class Store {
 			revision: {},
 			// Current revisions
 			revisions: {},
-			
+
 			recs: {
 				"class": [],
 				"classAttr": [],
@@ -39,7 +39,7 @@ class Store {
 			},
 			// Dictionary
 			dataId: {},
-			
+
 			auth: {
 				login: {}, // login attributes
 				password: {}, // password attributes
@@ -51,16 +51,16 @@ class Store {
 			}
 		});
 	}
-	
+
 	getClient ({session}) {
 		let me = this;
-		
+
 		return me.clientPool [session.id] || createClient (me);
 	}
-	
+
 	async query ({session, client, sql, params, fields, rowMode, _trace}) {
 		let me = this;
-		
+
 		if (!client && !session) {
 			throw new Error ("session not exists");
 		}
@@ -68,14 +68,14 @@ class Store {
 			await me.redisClient.hSet ("o-access", String (session.id), String (config.clock));
 		}
 		client = client || me.getClient ({session});
-		
+
 		let fArray = fields ? [] : undefined;
-		
+
 		if (_trace) {
 			_trace.push ([`(${sql})-start`, new Date ().getTime ()]);
 		}
 		let rows = await client.query ({sql, params, rowMode, fields: fArray});
-		
+
 		if (_trace) {
 			_trace.push ([`(${sql})-end`, new Date ().getTime ()]);
 		}
@@ -83,7 +83,7 @@ class Store {
 			for (let i = 0; i < fArray.length; i ++) {
 				let f = fArray [i];
 				let pgo = me.pgObject [f.tableID];
-				
+
 				if (!pgo || !pgo.columns [f.columnID]) {
 					await me.loadPgObjects ({});
 					pgo = me.pgObject [f.tableID];
@@ -100,16 +100,16 @@ class Store {
 		}
 		return rows;
 	}
-	
+
 	async createRevision ({description, session, remoteAddr}) {
 		let client = this.clientPool [session.id];
 		let id = await client.getNextId ({table: "trevision"});
-		
+
 		this.lastRevision = id;
 		remoteAddr = remoteAddr ? `'${remoteAddr}'` : "null";
-		
+
 		let userId = session.userId || "null";
-		
+
 		let sql = `
 			insert into trevision (fid, fdate, fdescription, fsubject_id, fremote_addr)
 			values (${id}, ${client.currentTimestamp ()}, '${description}', ${userId}, ${remoteAddr})
@@ -117,23 +117,23 @@ class Store {
 		await this.query ({session, sql});
 		return id;
 	}
-	
+
 	async startTransaction ({session, description, remoteAddr}) {
 		log.debug ({fn: "store.startTransaction", description});
-		
+
 		let client = createClient (this);
-		
+
 		if (this.clientPool [session.id]) {
 			await this.rollbackTransaction ({session});
 		}
 		await client.connect ();
 		await client.startTransaction ();
 		this.clientPool [session.id] = client;
-		
+
 		let id = await this.createRevision ({session, description, remoteAddr});
-		
+
 		await this.query ({session, sql: `select set_config ('objectum.revision_id', '${id}', True)`});
-		
+
 		this.revision [session.id] = id;
 		this.revisions [id] = {
 			id,
@@ -148,7 +148,7 @@ class Store {
 			};
 		});
 		await client.setConfig ("objectum.revision_id", id, true);
-		
+
 		return id;
 	}
 
@@ -178,23 +178,23 @@ class Store {
 
 	async commitTransaction ({session}) {
 		log.debug ({fn: "store.commitTransaction"});
-		
+
 		if (this.revision [session.id]) {
 			let client = this.clientPool [session.id];
-			
+
 			if (client) {
 				let revision = this.revision [session.id];
 
 				await this.flushLog (client, revision);
 				await client.commitTransaction ();
 				await client.disconnect ();
-				
+
 				delete this.clientPool [session.id];
 				delete this.revision [session.id];
-				
+
 				if (this.revisions [revision]) {
 					this.revisions [revision].dirty = false;
-					
+
 					["class", "classAttr", "view", "viewAttr"].forEach (rsc => {
 						if (this.revisions [revision][rsc].created.length ||
 							this.revisions [revision][rsc].changed.length ||
@@ -211,61 +211,61 @@ class Store {
 			throw new Error ("transaction not active");
 		}
 	}
-	
+
 	async rollbackTransaction ({session}) {
 		log.debug ({fn: "store.rollbackTransaction"});
-		
+
 		if (this.revision [session.id]) {
 			let revision = this.revision [session.id];
 
 			delete this.revisions [revision];
 			delete this.revision [session.id];
-			
+
 			let client = this.clientPool [session.id];
-			
+
 			if (!client) {
 				return revision;
 			}
 			await client.rollbackTransaction ();
 			delete this.clientPool [session.id];
 			await client.disconnect ();
-			
+
 			return revision;
 		} else {
 			throw new Error ("transaction not active");
 		}
 	}
-	
+
 	addAttr (map, o, a) {
 		let me = this;
-		
+
 		o.attrs [a.get ("code")] = a;
-		
+
 		_.each (o.childs, id => {
 			me.addAttr (map, map [id], a);
 		});
 	};
-	
+
 	removeAttr (map, o, a) {
 		let me = this;
-		
+
 		delete o.attrs [a.get ("code")];
-		
+
 		_.each (o.childs, id => {
 			me.removeAttr (map, map [id], a);
 		});
 	};
-	
+
 	getClass (id) {
 		let me = this;
-		
+
 		if (me.map ["class"][id]) {
 			return me.map ["class"][id];
 		} else {
 			throw new Error (`store.getModel: Unknown model: ${id}`);
 		}
 	}
-	
+
 	getTypeId (id) {
 		let me = this;
 
@@ -276,13 +276,13 @@ class Store {
 			return native [id];
 		}
 		let cls = me.getClass (id);
-		
+
 		return cls.get ("id");
 	}
-	
+
 	getClassAttr (opts) {
 		let me = this;
-		
+
 		if (typeof (opts) == "number" || typeof (opts) == "string") {
 			if (me.map ["classAttr"][opts]) {
 				return me.map ["classAttr"][opts];
@@ -291,7 +291,7 @@ class Store {
 			}
 		} else {
 			let o = me.getClass (opts.classCode || opts.classId);
-			
+
 			if (o) {
 				if (o.attrs [opts.attrCode]) {
 					return o.attrs [opts.attrCode];
@@ -303,20 +303,20 @@ class Store {
 			}
 		}
 	}
-	
+
 	getView (id) {
 		let me = this;
-		
+
 		if (me.map ["view"][id]) {
 			return me.map ["view"][id];
 		} else {
 			throw new Error (`store.getQuery: Unknown query: ${id}`);
 		}
 	}
-	
+
 	getViewAttr (opts) {
 		let me = this;
-		
+
 		if (typeof (opts) == "number" || typeof (opts) == "string") {
 			if (me.map ["viewAttr"][opts]) {
 				return me.map ["viewAttr"][opts];
@@ -325,7 +325,7 @@ class Store {
 			}
 		} else {
 			let o = me.getView (opts.viewCode || opts.viewId);
-			
+
 			if (o) {
 				if (o.attrs [opts.attrCode]) {
 					return o.attrs [opts.attrCode];
@@ -337,13 +337,13 @@ class Store {
 			}
 		}
 	}
-	
+
 	async getAction ({session, id}) {
 		log.debug ({fn: "store.getAction"});
-		
+
 		let me = this;
 		let rows, opts;
-		
+
 		if (typeof (id) == "number") {
 			opts = {
 				session,
@@ -364,13 +364,13 @@ class Store {
 			opts.client = me.client;
 		}
 		rows = await me.query (opts);
-		
+
 		if (!rows.length) {
 			throw new Error (`unknown action: ${id}`);
 		}
 		return new Action ({store: me, row: rows [0]});
 	}
-	
+
 	async getObject ({session, id, _trace}) {
 		log.debug ({fn: "store.getObject", id});
 
@@ -380,7 +380,7 @@ class Store {
 		let me = this;
 		let object;
 		let result = await me.redisClient.hGet (`o-${me.code}-objects`, String (id));
-		
+
 		if (result) {
 			object = new Object ({store: me});
 			object.data = JSON.parse (result);
@@ -405,11 +405,11 @@ class Store {
 				throw new Error (`store.getRecord: Unknown record: ${id}`);
 			}
 			let model = me.getClass (rows [0].fclass_id);
-			
+
 			opts.sql = `select * from ${model.getTable ()} where fobject_id = ${id}`;
-			
+
 			rows = await me.query (opts);
-			
+
 			if (!rows.length) {
 				throw new Error (`store.getRecord: Unknown record: ${id}`);
 			}
@@ -419,14 +419,14 @@ class Store {
 			object.data.start = rows [0].fstart_id;
 			object.data.record = rows [0].frecord_id;
 			object.data.schema = rows [0].fschema_id;
-			
+
 			if (_trace) {
 				_trace.push (["getObject-end", new Date ().getTime ()]);
 				object.data._trace = _trace;
 			}
 			_.each (model.attrs, classAttr => {
 				let value = rows [0][classAttr.getField ()];
-			
+
 				if (value === null) {
 					return;
 				}
@@ -439,12 +439,12 @@ class Store {
 		}
 		return object;
 	}
-	
+
 	async getId ({session, client, classCode, code}) {
 		log.debug ({fn: "store.getId"});
-		
+
 		let me = this;
-		
+
 		if (!me.dataId [classCode]) {
 			let recs = await me.execute ({session, client, sql: {
 					asArray: true,
@@ -457,27 +457,27 @@ class Store {
 					]
 				}});
 			let map = {};
-			
+
 			_.each (recs, function (rec) {
 				map [rec.code] = rec.id;
 			});
 			me.dataId [classCode] = map;
 		}
 		let id = me.dataId [classCode][code];
-		
+
 		if (id) {
 			return id;
 		} else {
 			throw new Error (`store.getId: unknown code: ${code}, model: ${classCode}`);
 		}
 	}
-	
+
 	async readAuthInfo () {
 		log.debug ({fn: "store.readAuthInfo"});
-		
+
 		let me = this;
 		let userCls, roleCls;
-		
+
 		try {
 			userCls = me.getClass ("objectum.user");
 			roleCls = me.getClass ("objectum.role");
@@ -512,7 +512,7 @@ class Store {
 		});
 		me.auth.userClassId = me.getClass ("objectum.user").get ("id");
 		me.auth.roleClassId = me.getClass ("objectum.role").get ("id");
-		
+
 		let roleRecs = await me.query ({
 			client: me.client, sql: `
 				select
@@ -529,13 +529,13 @@ class Store {
 				me.auth.adminMenuId = rec.menu;
 			}
 		});
-		
+
 		//me.auth.sroleClassId = me.getClass ("objectum.user").get ("id");
 
 		//me.auth.login [me.getClass ("objectum.user").attrs ["login"].get ("id")] = 1;
 		//me.auth.password [me.getClass ("objectum.user").attrs ["password"].get ("id")] = 1;
 	}
-	
+
 	async end () {
 		log.debug ({fn: "store.end"});
 
@@ -544,7 +544,7 @@ class Store {
 		//await this.redisSub.quit ();
 		//await this.redisPub.quit ();
 	}
-	
+
 	initRsc ({rsc, action, o}) {
 		let me = this;
 
@@ -553,12 +553,12 @@ class Store {
 		}
 		if (action == "create") {
 			me.map [rsc][o.get ("id")] = o;
-			
+
 			if (!_.find (me.recs [rsc], rec => rec.get ("id") == o.get ("id"))) {
 				me.recs [rsc].push (o);
 			}
 			let path = o.getPath ();
-			
+
 			if (path) {
 				me.map [rsc][path] = o;
 			}
@@ -595,7 +595,7 @@ class Store {
 				});
 			}
 			delete me.map [rsc][o.get ("id")];
-			
+
 			if (o.getPath ()) {
 				delete me.map [rsc][o.getPath ()];
 			}
@@ -610,18 +610,18 @@ class Store {
 			}
 		}
 	}
-	
+
 	async getData (opts) {
 		let result =  await data.getData (opts, this);
-		
+
 		function parseRecDates (rec) {
 			for (let a in rec) {
 				let v = rec [a];
-				
+
 				if (v && v.type) {
 					if (v.type == "date") {
 						let tokens = v.value.split ("-");
-						
+
 						rec [a] = new Date (tokens [0], tokens [1] - 1, tokens [2]);
 					}
 					if (v.type == "datetime") {
@@ -632,12 +632,12 @@ class Store {
 		};
 		result.recs = result.recs.map (rec => {
 			let newRec = {};
-			
+
 			result.cols.forEach ((col, i) => {
 				newRec [col.code] = rec [i];
 			});
 			parseRecDates (newRec);
-			
+
 			return newRec;
 		});
 		return result;
@@ -645,7 +645,7 @@ class Store {
 
 	async loadPgObjects ({table, column}) {
 		log.debug ({fn: "store.loadPgObjects"});
-		
+
 		let me = this;
 		let rows = await me.query ({client: me.client, sql: `
 			select
@@ -661,7 +661,7 @@ class Store {
 				a.table_name, a.ordinal_position
 		`});
 		me.pgObject = me.pgObject || {};
-		
+
 		_.each (rows, row => {
 			me.pgObject [row.oid] = me.pgObject [row.oid] || {
 				oid: row.oid,
@@ -708,27 +708,27 @@ class Store {
 
 	async init () {
 		log.debug ({fn: "store.init"});
-		
+
 		let me = this;
-		
+
 		me.client = createClient (me);
 		me.client.inStore = 1;
-		
+
 		await me.client.connect ({systemDB: me.systemDB});
-		
+
 		if (!me.systemDB) {
 			if (config.port == config.startPort || process.env.mainWorker) {
 				await me.client.update ();
 			}
 			let rscList = ["class", "classAttr", "view", "viewAttr"];
-			
+
 			for (let i = 0; i < rscList.length; i ++) {
 				let rsc = rscList [i];
-				
+
 				log.debug ({fn: `store.init: ${rsc}`});
-				
+
 				let sql = `select * from ${getMetaTable (rsc)} where fend_id = 0`;
-				
+
 				if (rsc == "class") {
 					sql += " and fid >= 1000";
 				}
@@ -739,12 +739,12 @@ class Store {
 					sql += " and fview_id in (select fid from tview where fend_id = 0)";
 				}
 				sql += " order by fid";
-				
+
 				let rows = await me.query ({client: me.client, sql});
-				
+
 				_.each (rows, function (row) {
 					let o = factory ({rsc, store: me, row});
-					
+
 					me.map [rsc][o.get ("id")] = o;
 					me.recs [rsc].push (o);
 				});
@@ -753,7 +753,7 @@ class Store {
 				});
 			}
 //			me.addInternals ();
-			
+
 			try {
 				await me.readAuthInfo ();
 			} catch (err) {
@@ -772,7 +772,7 @@ class Store {
 					a.table_name, a.ordinal_position
 			`});
 			me.pgObject = {};
-			
+
 			_.each (rows, row => {
 				me.pgObject [row.oid] = me.pgObject [row.oid] || {
 					oid: row.oid,
@@ -790,7 +790,7 @@ class Store {
 			await me.loadPgObjects ({});
 
 			let rows = await me.query ({client: me.client, sql: "select max (fid) as max_id from trevision"});
-			
+
 			me.lastRevision = rows [0].max_id;
 		}
 		me.redisClient = redis.createClient (config.redis);
